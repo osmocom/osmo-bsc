@@ -722,6 +722,7 @@ int osmo_bsc_sigtran_init(struct llist_head *mscs)
 			msc->a.cs7_instance_valid = true;
 		} else {
 			s7i = osmo_ss7_instance_find(msc->a.cs7_instance);
+			OSMO_ASSERT(s7i);
 		}
 
 		/* User didn't configure an 'msc-addr' in VTY for this msc, add
