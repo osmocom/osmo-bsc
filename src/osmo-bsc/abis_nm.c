@@ -542,15 +542,24 @@ static inline bool handle_attr(const struct gsm_bts *bts, enum bts_attribute id,
 	return true;
 }
 
-/* Parse Attribute Response Info - return pointer to the actual content */
+/* Parse Attribute Response Info - return pointer to the actual content,
+   NULL on error. */
 static inline const uint8_t *parse_attr_resp_info_unreported(const struct abis_om_fom_hdr *foh,
 							     const uint8_t *ari, uint16_t ari_len,
 							     uint16_t *out_len)
 {
-	uint8_t num_unreported = ari[0], i;
+	uint8_t num_unreported, i;
+
+	if (ari_len < 1)
+		goto ret_err;
+
+	num_unreported = ari[0];
 
 	DEBUGPFOH(DNM, foh, "Get Attributes Response Info: %u bytes total "
 		  "with %u unreported attributes\n", ari_len, num_unreported);
+
+	if (ari_len < 1 + num_unreported)
+		goto ret_err;
 
 	/* +1 because we have to account for number of unreported attributes, prefixing the list: */
 	for (i = 0; i < num_unreported; i++)
@@ -559,9 +568,15 @@ static inline const uint8_t *parse_attr_resp_info_unreported(const struct abis_o
 
 	/* the data starts right after the list of unreported attributes + space for length of that list */
 	if (out_len)
-		*out_len = ari_len - (num_unreported + 1);
+		*out_len = ari_len - (1 + num_unreported);
 
-	return ari + num_unreported + 1; /* we have to account for 1st byte with number of unreported attributes */
+	return ari + 1 + num_unreported; /* we have to account for 1st byte with number of unreported attributes */
+
+ret_err:
+	LOGPFOH(DNM, LOGL_ERROR, foh, "Get Attributes Response Info: Malformed length (%u)\n", ari_len);
+	if (out_len)
+		*out_len = 0;
+	return NULL;
 }
 
 /* Parse Attribute Response Info content for 3GPP TS 52.021 §9.4.30 Manufacturer Id */
@@ -693,6 +708,10 @@ static int parse_attr_resp_info(struct gsm_bts *bts, const struct gsm_bts_trx *t
 	data = parse_attr_resp_info_unreported(foh, TLVP_VAL(tp, NM_ATT_GET_ARI),
 					       TLVP_LEN(tp, NM_ATT_GET_ARI),
 					       &data_len);
+	if (!data) {
+		LOGPFOH(DNM, LOGL_ERROR, foh, "%s(): Get Attributes Response Info parse failed\n", __func__);
+		return -EINVAL;
+	}
 
 	/* After parsing unreported attribute id list inside Response info,
 	   there's a list of reported attribute ids and their values, in a TLV
